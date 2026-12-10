@@ -1,0 +1,29 @@
+# 核心
+faster-whisper
+numpy
+scipy
+soundfile
+opencv-python
+imageio-ffmpeg
+opencc-python-reimplemented
+mediapipe
+reportlab
+matplotlib
+
+# 後端
+fastapi
+uvicorn[standard]
+python-multipart
+
+# NVIDIA GPU（Windows 上讓 faster-whisper 使用 CUDA；沒有 GPU 可省略）
+nvidia-cublas-cu12
+nvidia-cudnn-cu12==9.*
+
+# 測試
+pytest
+httpx
+
+# 選用：RoBERTa 語意消歧（約 2.5 GB，啟動時加 --semantic-model）
+# torch
+# transformers
+

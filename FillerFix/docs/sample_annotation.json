@@ -1,0 +1,9 @@
+{
+  "fillers": [
+    {"start": 1.70, "end": 2.08, "text": "呃"},
+    {"start": 12.40, "end": 12.85, "text": "然後"}
+  ],
+  "pauses": [
+    {"start": 3.50, "end": 5.52}
+  ]
+}

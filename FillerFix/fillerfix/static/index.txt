@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FillerFix 口語修復</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <strong>FillerFix</strong>
+    <span class="sub">個人化口語慣性偵測與影片修復</span>
+  </div>
+  <div class="userbox">
+    <label for="user">使用者</label>
+    <input id="user" list="userlist" placeholder="輸入姓名" autocomplete="off">
+    <datalist id="userlist"></datalist>
+    <button id="btnProfile" class="ghost">個人慣用語</button>
+    <button id="btnJobs" class="ghost">歷史紀錄</button>
+  </div>
+</header>
+
+<main>
+  <!-- 上傳 -->
+  <section id="upload" class="card upload">
+    <h2>上傳演講影片或音檔</h2>
+    <p class="muted">支援 MP4、MOV、WAV、MP3。系統會偵測贅詞與停頓，由你確認後輸出修正影片。</p>
+    <label class="drop" id="drop">
+      <input type="file" id="file" accept=".mp4,.mov,.m4v,.mkv,.avi,.webm,.wav,.mp3,.m4a,.flac" hidden>
+      <span>把檔案拖到這裡，或<u>點此選擇</u></span>
+    </label>
+    <div id="progress" class="progress hidden">
+      <div class="bar"><div id="progressFill"></div></div>
+      <div id="progressText" class="muted"></div>
+    </div>
+  </section>
+
+  <!-- 工作區（三欄，對應計畫書圖三） -->
+  <section id="workspace" class="workspace hidden">
+    <!-- 左：診斷 -->
+    <div class="col left">
+      <div class="card">
+        <h3>診斷結果</h3>
+        <div class="gauge-row">
+          <div class="gauge" id="gaugeP"><svg viewBox="0 0 120 70"><path class="track" d="M10 65 A50 50 0 0 1 110 65"/><path class="val" id="gaugeArc" d="M10 65 A50 50 0 0 1 110 65"/></svg>
+            <div class="gauge-num"><span id="pVal">--</span><small>專業形象指數 P</small></div></div>
+        </div>
+        <div class="kpis">
+          <div><b id="lVal">--</b><small>聽眾認知負荷 L</small></div>
+          <div><b id="densVal">--</b><small>贅詞密度</small></div>
+          <div><b id="fpmVal">--</b><small>每分鐘贅詞</small></div>
+          <div><b id="cpmVal">--</b><small>語速（字/分）</small></div>
+          <div><b id="pauseVal">--</b><small>長停頓</small></div>
+          <div><b id="meanPauseVal">--</b><small>平均停頓</small></div>
+        </div>
+      </div>
+      <div class="card">
+        <h3>語速變化</h3>
+        <canvas id="rateChart" height="120"></canvas>
+      </div>
+      <div class="card">
+        <h3>贅詞次數</h3>
+        <div id="termBars"></div>
+      </div>
+      <div class="card">
+        <h3>改進建議</h3>
+        <ul id="advice" class="advice"></ul>
+      </div>
+    </div>
+
+    <!-- 中：播放與時間軸 -->
+    <div class="col mid">
+      <div class="card">
+        <div class="player-head">
+          <h3 id="fileTitle">影片</h3>
+          <div class="seg" id="abSwitch">
+            <button data-v="original" class="on">原始</button>
+            <button data-v="corrected" disabled>修正後</button>
+          </div>
+        </div>
+        <div class="media-wrap"><video id="video" controls playsinline></video><audio id="audio" controls class="hidden"></audio></div>
+        <div class="timeline-tools">
+          <span class="legend"><i class="auto"></i>建議修正 <i class="review"></i>需人工確認 <i class="report"></i>僅供參考 <i class="pause"></i>長停頓</span>
+          <label class="zoom">縮放 <input type="range" id="zoom" min="1" max="8" value="1" step="0.5"></label>
+        </div>
+        <div class="timeline" id="timelineWrap"><canvas id="timeline" height="96"></canvas></div>
+        <p class="muted small">點時間軸跳到該位置；實心色塊 = 已決定修正，空心 = 不修正。</p>
+      </div>
+      <div class="card">
+        <h3>輸出</h3>
+        <div class="render-row">
+          <label>剪接過渡
+            <select id="transition">
+              <option value="dissolve">交叉溶接（建議）</option>
+              <option value="flow">光流補幀</option>
+              <option value="cut">直接剪接</option>
+            </select>
+          </label>
+          <button id="btnRender" class="primary">套用接受的修正並輸出</button>
+        </div>
+        <div id="renderProgress" class="progress hidden">
+          <div class="bar"><div id="renderFill"></div></div>
+          <div id="renderText" class="muted"></div>
+        </div>
+        <div id="downloads" class="downloads"></div>
+      </div>
+    </div>
+
+    <!-- 右：人機協作 -->
+    <div class="col right">
+      <div class="card list-card">
+        <div class="list-head">
+          <h3>人機協作</h3>
+          <span id="selCount" class="muted"></span>
+        </div>
+        <div class="tabs" id="tabs">
+          <button data-f="all" class="on">全部</button>
+          <button data-f="review">需確認</button>
+          <button data-f="auto">建議修正</button>
+          <button data-f="report">參考</button>
+        </div>
+        <div class="bulk">
+          <button id="acceptAuto" class="ghost small">接受全部建議修正</button>
+          <button id="rejectAll" class="ghost small">全部取消</button>
+        </div>
+        <ul id="editList" class="edit-list"></ul>
+      </div>
+    </div>
+  </section>
+</main>
+
+<!-- 個人慣用語檔案 -->
+<dialog id="profileDlg">
+  <form method="dialog" class="dlg">
+    <h3>個人慣用語檔案：<span id="profUser"></span></h3>
+    <p class="muted small">系統會記錄你每次接受或拒絕的決定。常被接受的詞會提高信心度，常被拒絕的詞會降低。也可以自行加入你的口頭禪。</p>
+    <div class="add-term">
+      <input id="newTerm" placeholder="例如：對不對、OK" maxlength="12">
+      <select id="newKind"><option value="lexical">詞彙型</option><option value="hesitation">填充音</option></select>
+      <button id="addTerm" type="button" class="primary small">加入</button>
+    </div>
+    <table class="prof-table"><thead><tr><th>詞</th><th>偵測</th><th>接受</th><th>拒絕</th><th>接受率</th><th></th></tr></thead><tbody id="profBody"></tbody></table>
+    <h4>歷次分數</h4>
+    <table class="prof-table"><thead><tr><th>日期</th><th>檔案</th><th>P</th><th>L</th><th>贅詞</th></tr></thead><tbody id="histBody"></tbody></table>
+    <div class="dlg-foot"><button class="ghost">關閉</button></div>
+  </form>
+</dialog>
+
+<dialog id="jobsDlg">
+  <form method="dialog" class="dlg">
+    <h3>歷史紀錄</h3>
+    <ul id="jobList" class="job-list"></ul>
+    <div class="dlg-foot"><button class="ghost">關閉</button></div>
+  </form>
+</dialog>
+
+<script src="/static/app.js"></script>
+</body>
+</html>
