@@ -1,0 +1,19 @@
+{"t": 1796907852372, "type": "analysis_loaded", "edits": 68}
+{"t": 1796909591720, "type": "render_click", "accepted": 18}
+{"t": 1796909622439, "type": "preview", "id": "t0"}
+{"t": 1796909662366, "type": "decision", "id": "t0", "value": true, "tier": "review"}
+{"t": 1796910088120, "type": "ab_switch", "to": "corrected"}
+{"t": 1796910996485, "type": "decision", "id": "t0", "value": false, "tier": "review"}
+{"t": 1796912420416, "type": "ab_switch", "to": "original"}
+{"t": 1796912420902, "type": "ab_switch", "to": "corrected"}
+{"t": 1796912422405, "type": "ab_switch", "to": "original"}
+{"t": 1796912423365, "type": "ab_switch", "to": "corrected"}
+{"t": 1796912444693, "type": "decision", "id": "t13", "value": true, "tier": "review"}
+{"t": 1796912445565, "type": "decision", "id": "t13", "value": false, "tier": "review"}
+{"t": 1796912446165, "type": "decision", "id": "t13", "value": true, "tier": "review"}
+{"t": 1796912482454, "type": "decision", "id": "t9", "value": true, "tier": "review"}
+{"t": 1796912484893, "type": "render_click", "accepted": 20}
+{"t": 1796912502997, "type": "ab_switch", "to": "original"}
+{"t": 1796912502997, "type": "preview", "id": "t9"}
+{"t": 1796912510821, "type": "preview", "id": "t9"}
+{"t": 1796912966122, "type": "ab_switch", "to": "corrected"}

@@ -67,6 +67,36 @@ def _cuda_usable() -> bool:
     return True
 
 
+def cuda_status() -> str:
+    """說明為什麼用不到 GPU（供終端機與錯誤訊息顯示）。"""
+    try:
+        import ctranslate2
+    except Exception as e:   # pragma: no cover
+        return f"無法載入 CTranslate2：{e}"
+    try:
+        n = ctranslate2.get_cuda_device_count()
+    except Exception as e:
+        return f"CTranslate2 無法初始化 CUDA：{e}"
+    if n <= 0:
+        try:
+            ctranslate2.get_supported_compute_types("cuda")
+        except Exception as e:
+            return f"找不到可用的 NVIDIA CUDA 顯示卡（{e}）"
+        return "找不到可用的 NVIDIA CUDA 顯示卡"
+    if sys.platform == "win32" and not _cuda_usable():
+        return "有 NVIDIA 顯示卡，但缺少 cuBLAS／cuDNN 9（pip install nvidia-cublas-cu12 nvidia-cudnn-cu12）"
+    return "可使用 CUDA"
+
+
+def cpu_threads(settings: Settings) -> int:
+    """CPU 推論執行緒數。faster-whisper 預設只用 4 條；改用實體核心數（同時多執行緒 SMT 的邏輯核心不計）。"""
+    n = int(getattr(settings, "asr_cpu_threads", 0) or 0)
+    if n > 0:
+        return n
+    logical = os.cpu_count() or 4
+    return max(4, logical // 2 if logical >= 8 else logical)
+
+
 def resolve_device(settings: Settings) -> tuple[str, str]:
     _register_cuda_dlls()
     device = settings.asr_device
@@ -82,11 +112,20 @@ def load_model(settings: Settings):
     from faster_whisper import WhisperModel
 
     device, compute = resolve_device(settings)
-    key = (settings.asr_model, device, compute)
+    threads = cpu_threads(settings) if device == "cpu" else 0
+    key = (settings.asr_model, device, compute, threads)
     with _lock:
         if key not in _model_cache:
-            _model_cache[key] = WhisperModel(settings.asr_model, device=device, compute_type=compute)
+            # 同一個伺服器行程內只載入一次；換設定才另外載入
+            _model_cache[key] = WhisperModel(settings.asr_model, device=device, compute_type=compute,
+                                             cpu_threads=threads)
     return _model_cache[key]
+
+
+def is_loaded(settings: Settings) -> bool:
+    device, compute = resolve_device(settings)
+    threads = cpu_threads(settings) if device == "cpu" else 0
+    return (settings.asr_model, device, compute, threads) in _model_cache
 
 
 def _to_traditional():

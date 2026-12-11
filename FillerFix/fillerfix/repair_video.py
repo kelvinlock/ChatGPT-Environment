@@ -45,11 +45,26 @@ def make_watermark(width: int, height: int) -> tuple[np.ndarray, np.ndarray] | N
     return bgr, alpha
 
 
-def _apply_wm(frame: np.ndarray, wm) -> np.ndarray:
+def _wm_roi(wm) -> tuple[slice, slice, np.ndarray, np.ndarray] | None:
+    """只保留標註實際有覆蓋（alpha > 0）的矩形；其他像素 alpha = 0，混合後與原影格完全相同。"""
     if wm is None:
-        return frame
+        return None
     bgr, alpha = wm
-    return (frame.astype(np.float32) * (1 - alpha) + bgr * alpha).astype(np.uint8)
+    ys, xs = np.nonzero(alpha[:, :, 0] > 0)
+    if ys.size == 0:
+        return None
+    sy, sx = slice(int(ys.min()), int(ys.max()) + 1), slice(int(xs.min()), int(xs.max()) + 1)
+    return sy, sx, bgr[sy, sx], alpha[sy, sx]
+
+
+def _apply_wm(frame: np.ndarray, roi) -> np.ndarray:
+    """roi 為 _wm_roi() 的結果。只在標註範圍內做浮點混合（逐格全畫面混合是輸出最慢的一步）。"""
+    if roi is None:
+        return frame
+    sy, sx, bgr, alpha = roi
+    out = frame.copy()
+    out[sy, sx] = (frame[sy, sx].astype(np.float32) * (1 - alpha) + bgr * alpha).astype(np.uint8)
+    return out
 
 
 def dissolve(a: np.ndarray, b: np.ndarray, k: int) -> list[np.ndarray]:
@@ -95,7 +110,7 @@ def render_video(src: Path, dst: Path, keeps: list[tuple[int, int]], gap_frames:
     h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
     total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
     writer = cv2.VideoWriter(str(dst), cv2.VideoWriter_fourcc(*"mp4v"), fps, (w, h))
-    wm = make_watermark(w, h) if watermark else None
+    wm = _wm_roi(make_watermark(w, h)) if watermark else None
 
     keep_idx = 0
     last_frame = None          # 上一段的最後一格（等待下一段第一格以產生過渡）

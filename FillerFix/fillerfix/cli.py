@@ -1,6 +1,7 @@
 """命令列介面。
 
   python -m fillerfix serve                          啟動網頁介面（http://127.0.0.1:8000）
+  python -m fillerfix launch                         啟動並在伺服器就緒後才開啟瀏覽器（啟動系統.bat 使用）
   python -m fillerfix analyze 影片.mp4 --user 王老師 --render
   python -m fillerfix analyze 影片.mp4 --user 王老師 --render --baseline   同時輸出「直接剪」對照版
   python -m fillerfix evaluate --pred data/jobs/<id>/analysis.json --ref 標註.json
@@ -36,15 +37,52 @@ def _settings(args) -> Settings:
     return s
 
 
+def _warm_up_asr(settings: Settings) -> None:
+    """背景預先載入 Whisper（約 15 秒），第一份分析不必等；同一行程之後都共用這份模型。"""
+    import threading
+
+    from . import asr
+
+    device, compute = asr.resolve_device(settings)
+    if device == "cpu":
+        print(f"語音辨識使用 CPU（{compute}，{asr.cpu_threads(settings)} 執行緒）：{asr.cuda_status()}")
+    else:
+        print(f"語音辨識使用 GPU（{device}／{compute}）")
+
+    def load():
+        try:
+            asr.load_model(settings)
+        except Exception as e:   # 載入失敗時，分析開始時會再試一次並回報錯誤
+            print(f"預先載入語音辨識模型失敗：{e}")
+
+    threading.Thread(target=load, daemon=True, name="fillerfix-warmup").start()
+
+
 def cmd_serve(args):
     import uvicorn
 
     from .jobs import JobManager
     from .server import create_app
 
-    app = create_app(JobManager(settings=_settings(args)))
+    settings = _settings(args)
+    app = create_app(JobManager(settings=settings))
+    _warm_up_asr(settings)
     print(f"請用瀏覽器開啟 http://{args.host}:{args.port}")
     uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
+
+
+def cmd_launch(args):
+    from .launcher import launch
+
+    serve_args = []
+    for flag in ("model", "device", "transition"):
+        if getattr(args, flag, None):
+            serve_args += [f"--{flag}", getattr(args, flag)]
+    if args.no_watermark:
+        serve_args.append("--no-watermark")
+    if args.semantic_model:
+        serve_args.append("--semantic-model")
+    sys.exit(launch(args.host, args.port, args.timeout, serve_args))
 
 
 def cmd_analyze(args):
@@ -55,19 +93,28 @@ def cmd_analyze(args):
     mgr = JobManager(settings=settings)
     src = Path(args.input)
     with open(src, "rb") as f:
-        job_id = mgr.create(src.name, f, args.user)
+        job_id = mgr.create(src.name, f, args.user, args.usecase)
     d = mgr.dir(job_id)
 
     def prog(stage, frac):
         sys.stdout.write(f"\r[{frac * 100:5.1f}%] {stage:<24}")
         sys.stdout.flush()
 
-    result = analyze(d, next(d.glob("input.*")), args.user, settings, prog, mgr.store, display_name=src.name)
+    result = analyze(d, next(d.glob("input.*")), args.user, settings, prog, mgr.store, display_name=src.name,
+                     usecase=args.usecase)
     m = result["metrics"]
     print(f"\n工作：{job_id}（{d}）")
     print(f"ASR 裝置：{result['asr_device']}　唇部偵測覆蓋率：{result['lip_coverage']}")
-    print(f"P = {m['P']}　L = {m['L']}%　贅詞 {m['filler_count']} 次（密度 {m['filler_density']}%）　"
-          f"語速 {m['speech_rate_cpm']} 字/分　長停頓 {m['long_pause_count']} 次")
+    sc = m["scoring"]
+    if sc["valid"]:
+        sub, raw = sc["sub"], sc["raw"]
+        print(f"[{sc['version']}・{sc['usecase_label']}] 口語表達品質指數 Q = {sc['Q']:.1f}　"
+              f"SL = {sub['SL']:.1f}　SD = {sub['SD']:.1f}　SP = {sub['SP']:.1f}")
+        print(f"原始指標：L = {raw['L']:.1f}%　D = {raw['D']:.2f}%　S = {raw['S']:.1f}%")
+    else:
+        print(f"[{sc['version']}・{sc['usecase_label']}] 無法有效評分：{sc['invalid_reason']}")
+    print(f"贅詞 {m['filler_count']} 次　語速 {m['speech_rate_cpm']} 字/分　長停頓 {m['long_pause_count']} 次"
+          f"　（舊版 V0：P = {m['P']}、L = {m['L']}%）")
     tiers = {"auto": 0, "review": 0, "report": 0}
     for e in result["edits"]:
         tiers[e["tier"]] += 1
@@ -125,6 +172,23 @@ def cmd_profile(args):
               f"接受率 {s['accept_rate']:.0%}{'  (自訂)' if s['custom'] else ''}")
 
 
+def cmd_stats(args):
+    """同一場景、同一版評分的實際分數統計（只讀資料庫裡真實分析過的任務；沒有資料就顯示 n = 0）。"""
+    from .config import USE_CASES
+    from .profile import ProfileStore
+
+    store = ProfileStore()
+    for uc in ([args.usecase] if args.usecase else list(USE_CASES)):
+        st = store.score_stats(uc, args.user)
+        who = f"（提供者：{args.user}）" if args.user else ""
+        if st["n"] == 0:
+            print(f"{USE_CASES[uc]}{who}：目前沒有 V1 的實際分析資料（n = 0），不顯示平均值。")
+            continue
+        sd = "—（n < 2）" if st["std"] is None else f"{st['std']:.2f}"
+        print(f"{USE_CASES[uc]}{who}：n = {st['n']}　平均 {st['mean']:.2f}　中位數 {st['median']:.2f}　標準差 {sd}"
+              f"　範圍 {st['min']:.2f}～{st['max']:.2f}")
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="fillerfix", description="個人化口語慣性用語偵測與影片修復系統")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -142,9 +206,18 @@ def main(argv=None):
     common(s)
     s.set_defaults(func=cmd_serve)
 
+    la = sub.add_parser("launch", help="啟動網頁介面，伺服器就緒後才開啟瀏覽器")
+    la.add_argument("--host", default="127.0.0.1")
+    la.add_argument("--port", type=int, default=8000)
+    la.add_argument("--timeout", type=float, default=60.0, help="等待伺服器就緒的秒數")
+    common(la)
+    la.set_defaults(func=cmd_launch)
+
     a = sub.add_parser("analyze", help="分析一支影片／音檔")
     a.add_argument("input")
     a.add_argument("--user", required=True)
+    a.add_argument("--usecase", choices=["teach", "interview", "speech"], default="speech",
+                   help="使用場景（決定評分參考值與權重）：teach 授課影片／interview 求職面試／speech 演講簡報")
     a.add_argument("--render", action="store_true", help="分析後直接以預設決定輸出")
     a.add_argument("--accept-review", action="store_true", help="輸出時也接受「需人工確認」的項目")
     a.add_argument("--baseline", action="store_true", help="另外輸出「直接剪」對照版")
@@ -172,6 +245,11 @@ def main(argv=None):
     pr.add_argument("--add")
     pr.add_argument("--kind", default="lexical", choices=["lexical", "hesitation"])
     pr.set_defaults(func=cmd_profile)
+
+    st = sub.add_parser("stats", help="同類型影片的 Q 分數統計（平均、中位數、標準差；只用實際分析資料）")
+    st.add_argument("--usecase", choices=["teach", "interview", "speech"], help="省略則列出三種場景")
+    st.add_argument("--user", help="只統計這位素材提供者")
+    st.set_defaults(func=cmd_stats)
 
     args = p.parse_args(argv)
     args.func(args)

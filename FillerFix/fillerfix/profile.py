@@ -35,6 +35,11 @@ class ProfileStore:
         self.path = path
         with self._conn() as c:
             c.executescript(SCHEMA)
+            # 舊資料庫升級：加入 V1 評分欄位（既有紀錄這三欄維持 NULL，表示舊版 V0、沒有場景）
+            have = {r[1] for r in c.execute("PRAGMA table_info(jobs)")}
+            for col, typ in (("q_score", "REAL"), ("usecase", "TEXT"), ("scoring_version", "TEXT")):
+                if col not in have:
+                    c.execute(f"ALTER TABLE jobs ADD COLUMN {col} {typ}")
 
     def _conn(self):
         return sqlite3.connect(self.path)
@@ -75,11 +80,23 @@ class ProfileStore:
                 c.execute(f"""INSERT INTO term_stats(user, term, {col}) VALUES (?, ?, 1)
                               ON CONFLICT(user, term) DO UPDATE SET {col} = {col} + 1""", (user, term))
 
-    def record_job(self, job_id: str, user: str, filename: str, p: float, l: float, n: int, dur: float) -> None:
+    def record_job(self, job_id: str, user: str, filename: str, p: float, l: float, n: int, dur: float,
+                   q: float | None = None, usecase: str | None = None, scoring_version: str | None = None) -> None:
+        """p、l 是舊版（V0）的 P、L；q、usecase、scoring_version 是 V1 的綜合分數（無法評分時 q 為 None）。"""
         created = datetime.now().strftime("%Y-%m-%d %H:%M")   # 本地時間（SQLite 預設是 UTC）
         with _lock, self._conn() as c:
-            c.execute("INSERT OR REPLACE INTO jobs(id, user, filename, created, p_index, l_index, filler_count, duration) "
-                      "VALUES (?, ?, ?, ?, ?, ?, ?, ?)", (job_id, user, filename, created, p, l, n, dur))
+            c.execute("INSERT OR REPLACE INTO jobs(id, user, filename, created, p_index, l_index, filler_count, duration, "
+                      "q_score, usecase, scoring_version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                      (job_id, user, filename, created, p, l, n, dur, q, usecase, scoring_version))
+
+    def has_job(self, job_id: str) -> bool:
+        with self._conn() as c:
+            return c.execute("SELECT 1 FROM jobs WHERE id=?", (job_id,)).fetchone() is not None
+
+    def delete_job(self, job_id: str) -> None:
+        """只刪這筆任務的歷次分數；個人慣用語統計（term_stats）屬共用資料，保留。"""
+        with _lock, self._conn() as c:
+            c.execute("DELETE FROM jobs WHERE id=?", (job_id,))
 
     def stats(self, user: str) -> list[dict]:
         with self._conn() as c:
@@ -89,11 +106,27 @@ class ProfileStore:
                  "kind": r[5], "accept_rate": acceptance(r[2], r[3])} for r in rows]
 
     def history(self, user: str) -> list[dict]:
+        keys = ["id", "filename", "created", "p_index", "l_index", "filler_count", "duration",
+                "q_score", "usecase", "scoring_version"]
         with self._conn() as c:
-            rows = c.execute("SELECT id, filename, created, p_index, l_index, filler_count, duration FROM jobs "
-                             "WHERE user=? ORDER BY created", (user,)).fetchall()
-        keys = ["id", "filename", "created", "p_index", "l_index", "filler_count", "duration"]
+            rows = c.execute(f"SELECT {', '.join(keys)} FROM jobs WHERE user=? ORDER BY created", (user,)).fetchall()
         return [dict(zip(keys, r)) for r in rows]
+
+    def score_stats(self, usecase: str, user: str | None = None, version: str = "V1") -> dict:
+        """同一場景、同一版評分的實際分數統計（平均、中位數、標準差）。
+
+        只讀 jobs 表裡真實分析過的任務；沒有資料時 n = 0、各統計量為 None，絕不生成虛構的數字。
+        注意：資料庫也包含測試用的任務，正式實驗請用 user 篩選或先清理測試資料。"""
+        from .scoring import summarize_scores
+
+        sql = "SELECT q_score FROM jobs WHERE usecase=? AND scoring_version=? AND q_score IS NOT NULL"
+        args: list = [usecase, version]
+        if user is not None:
+            sql += " AND user=?"
+            args.append(user)
+        with self._conn() as c:
+            vals = [r[0] for r in c.execute(sql, args)]
+        return {"usecase": usecase, "version": version, "user": user} | summarize_scores(vals)
 
     def lexicon_for(self, user: str, min_count: int = 3) -> tuple[dict[str, dict], dict[str, float], set[str]]:
         """回傳 (此使用者的詞庫, 各詞個人接受率, 個人專屬詞集合)。"""

@@ -6,153 +6,334 @@
 <title>FillerFix 口語修復</title>
 <link rel="stylesheet" href="/static/style.css">
 </head>
-<body>
+<body data-page="input">
+<!-- 全域導航：三個分頁可直接點擊切換；切換只改變顯示，不重新分析 -->
 <header class="topbar">
-  <div class="brand">
-    <strong>FillerFix</strong>
-    <span class="sub">個人化口語慣性偵測與影片修復</span>
-  </div>
-  <div class="userbox">
-    <label for="user">使用者</label>
-    <input id="user" list="userlist" placeholder="輸入姓名" autocomplete="off">
-    <datalist id="userlist"></datalist>
-    <button id="btnProfile" class="ghost">個人慣用語</button>
-    <button id="btnJobs" class="ghost">歷史紀錄</button>
+  <div class="topbar-in">
+    <div class="topbar-row">
+      <strong class="brand">FillerFix</strong>
+      <div class="top-actions">
+        <button type="button" id="btnJobs" class="top-btn">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg>歷史紀錄</button>
+        <details id="moreMenu" class="menu">
+          <summary class="top-btn" aria-label="更多">⋯</summary>
+          <div class="menu-pop">
+            <div class="menu-label" id="menuProvider"></div>
+            <button type="button" id="btnProfile" class="menu-item">個人慣用語</button>
+          </div>
+        </details>
+      </div>
+    </div>
+    <nav class="steps" id="steps" aria-label="頁面">
+      <button type="button" data-page="input" class="on"><i>1</i>影片輸入</button>
+      <button type="button" data-page="analysis"><i>2</i>資料分析</button>
+      <button type="button" data-page="result"><i>3</i>修正結果</button>
+    </nav>
   </div>
 </header>
 
 <main>
-  <!-- 上傳 -->
-  <section id="upload" class="card upload">
-    <h2>上傳演講影片或音檔</h2>
-    <p class="muted">支援 MP4、MOV、WAV、MP3。系統會偵測贅詞與停頓，由你確認後輸出修正影片。</p>
-    <label class="drop" id="drop">
-      <input type="file" id="file" accept=".mp4,.mov,.m4v,.mkv,.avi,.webm,.wav,.mp3,.m4a,.flac" hidden>
-      <span>把檔案拖到這裡，或<u>點此選擇</u></span>
-    </label>
-    <div id="progress" class="progress hidden">
-      <div class="bar"><div id="progressFill"></div></div>
-      <div id="progressText" class="muted"></div>
+  <!-- 歷史紀錄：頁面頂端可收合的面板（含逐筆刪除） -->
+  <section id="histPanel" class="card hist-panel hidden" aria-label="歷史紀錄">
+    <div class="hist-head">
+      <h2>歷史紀錄</h2>
+      <label class="hist-filter">素材提供者 <select id="histUser"></select></label>
+      <button type="button" id="histClose" class="icon-btn" aria-label="關閉歷史紀錄">✕</button>
+    </div>
+    <ul id="jobList" class="job-list"></ul>
+    <p id="jobMsg" class="small hidden"></p>
+    <button type="button" id="btnShowAll" class="link-btn hidden">顯示全部</button>
+  </section>
+
+  <!-- ================= 第一頁：影片輸入 ================= -->
+  <section id="page-input" class="page card narrow" data-page="input">
+    <div class="hero">
+      <h1>讓你的口語表達更流暢</h1>
+      <p>智慧偵測贅詞、停頓及影音修復</p>
+    </div>
+    <input type="file" id="file" multiple hidden>
+
+    <div id="uploadIdle">
+      <button type="button" id="btnShowQueue" class="link-btn hidden">← 查看分析進度</button>
+      <label class="field-label" for="providerName">素材提供者姓名</label>
+      <input id="providerName" class="field" placeholder="請輸入姓名" maxlength="30" autocomplete="off">
+      <p id="providerMsg" class="warn small hidden"></p>
+
+      <label class="drop" id="drop" for="file">
+        <svg class="ico drop-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 18 8.5a4 4 0 0 1 .5 7.97"/><path d="M12 12v8M8.5 15.5 12 12l3.5 3.5"/></svg>
+        <b class="drop-title">上傳影片或音訊</b>
+        <span class="drop-hint">拖放檔案或選擇本地檔案</span>
+        <span class="pick-btn">選擇檔案</span>
+        <span class="muted small" id="fmtCommon">MP4 · WAV · MP3</span>
+      </label>
+      <ul id="picked" class="picked hidden"></ul>
+      <details class="more fmt-more"><summary>查看所有支援格式</summary><p id="fmtAll" class="muted small"></p></details>
+
+      <h2 class="uc-title">選擇使用場景</h2>
+      <div class="uc-list" role="radiogroup" aria-label="使用場景">
+        <label class="uc"><input type="radio" name="usecase" value="teach">
+          <span class="uc-ico"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h6a3 3 0 0 1 3 3v12a2 2 0 0 0-2-2H3zM21 5h-6a3 3 0 0 0-3 3v12a2 2 0 0 1 2-2h7z"/></svg></span>
+          <span class="uc-txt"><b>授課影片</b><em>Teaching</em><span>重視表達清晰、自然度與可理解性</span></span></label>
+        <label class="uc"><input type="radio" name="usecase" value="interview">
+          <span class="uc-ico"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5h6v2M3 12h18"/></svg></span>
+          <span class="uc-txt"><b>求職面試</b><em>Job Interview</em><span>重視專業、自信與表達流暢度</span></span></label>
+        <label class="uc"><input type="radio" name="usecase" value="speech" checked>
+          <span class="uc-ico"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg></span>
+          <span class="uc-txt"><b>演講簡報</b><em>Speech &amp; Presentation</em><span>重視邏輯、清晰度與資訊傳遞</span></span></label>
+      </div>
+
+      <label class="strict-toggle"><input type="checkbox" id="strictCustom"><i aria-hidden="true"></i>自訂贅詞修復嚴格程度</label>
+      <div class="strict-panel">
+        <input type="range" id="strictLevel" min="1" max="3" step="1" value="2" aria-label="贅詞修復嚴格程度">
+        <div class="strict-scale small"><span>寬鬆</span><span>標準</span><span>嚴格</span></div>
+        <p class="muted small">使用場景會決定評分的參考值與權重；嚴格程度目前只作分類紀錄，不改變評分。</p>
+      </div>
+
+      <p id="uploadMsg" class="warn hidden"></p>
+      <button type="button" id="btnStart" class="start-btn">開始分析影片 <span aria-hidden="true">→</span></button>
+    </div>
+
+    <!-- 單一檔案：檔名＋進度 -->
+    <div id="progress" class="hidden">
+      <div class="proc-head">
+        <span class="spinner" id="procSpin" aria-hidden="true"></span>
+        <div><b id="procTitle">正在分析影片</b><div id="progressFile" class="pfile"></div></div>
+      </div>
+      <div id="progressBody">
+        <div class="bar" id="progressBar"><div id="progressFill"></div></div>
+        <div class="pline"><span id="progressText" class="ptext"></span><span id="progressPct" class="muted small"></span></div>
+        <p class="muted small">完成後會自動進入「資料分析」。</p>
+      </div>
+      <div id="progressDone" class="hidden">
+        <p>分析完成</p>
+        <button type="button" id="btnOpenSingle" class="primary">查看分析結果</button>
+      </div>
+      <div id="progressError" class="err-box hidden">
+        <p id="progressErrorText"></p>
+        <button type="button" id="btnRetryUpload" class="primary">重新選擇檔案</button>
+      </div>
+      <details class="more" id="progressDetails"><summary>處理詳情</summary><ul id="progressDetail" class="pdetail"></ul></details>
+      <button type="button" class="link-btn add-more btnAddMore">＋ 追加影片</button>
+    </div>
+
+    <!-- 多部影片：佇列（依加入順序逐一分析） -->
+    <div id="queue" class="hidden">
+      <div class="queue-head"><b>分析佇列</b><span id="queueCount" class="muted small"></span></div>
+      <ul id="queueList" class="queue-list"></ul>
+      <p class="muted small">依加入順序逐一分析；一部失敗不影響其他影片。</p>
+      <div class="queue-foot">
+        <button type="button" class="ghost btnAddMore">＋ 追加影片</button>
+        <button type="button" id="btnQueueClear" class="ghost">清除已結束項目</button>
+        <button type="button" id="btnQueueNew" class="ghost">回到輸入表單</button>
+      </div>
     </div>
   </section>
 
-  <!-- 工作區（三欄，對應計畫書圖三） -->
-  <section id="workspace" class="workspace hidden">
-    <!-- 左：診斷 -->
-    <div class="col left">
-      <div class="card">
-        <h3>診斷結果</h3>
-        <div class="gauge-row">
-          <div class="gauge" id="gaugeP"><svg viewBox="0 0 120 70"><path class="track" d="M10 65 A50 50 0 0 1 110 65"/><path class="val" id="gaugeArc" d="M10 65 A50 50 0 0 1 110 65"/></svg>
-            <div class="gauge-num"><span id="pVal">--</span><small>專業形象指數 P</small></div></div>
-        </div>
-        <div class="kpis">
-          <div><b id="lVal">--</b><small>聽眾認知負荷 L</small></div>
-          <div><b id="densVal">--</b><small>贅詞密度</small></div>
-          <div><b id="fpmVal">--</b><small>每分鐘贅詞</small></div>
-          <div><b id="cpmVal">--</b><small>語速（字/分）</small></div>
-          <div><b id="pauseVal">--</b><small>長停頓</small></div>
-          <div><b id="meanPauseVal">--</b><small>平均停頓</small></div>
-        </div>
-      </div>
-      <div class="card">
-        <h3>語速變化</h3>
-        <canvas id="rateChart" height="120"></canvas>
-      </div>
-      <div class="card">
-        <h3>贅詞次數</h3>
-        <div id="termBars"></div>
-      </div>
-      <div class="card">
-        <h3>改進建議</h3>
-        <ul id="advice" class="advice"></ul>
+  <!-- ================= 第二頁：資料分析 ================= -->
+  <section id="page-analysis" class="page" data-page="analysis" hidden>
+    <div class="card empty-state" id="analysisEmpty">
+      <div class="empty-ico">≋</div>
+      <h2 id="analysisEmptyTitle">尚未分析影片</h2>
+      <p id="analysisEmptyText" class="muted">請先在「影片輸入」上傳影片並開始分析。</p>
+      <div class="empty-actions">
+        <button type="button" class="primary" data-goto="input">前往影片輸入</button>
+        <button type="button" class="ghost btnOpenHistory">從歷史紀錄開啟</button>
       </div>
     </div>
 
-    <!-- 中：播放與時間軸 -->
-    <div class="col mid">
-      <div class="card">
-        <div class="player-head">
-          <h3 id="fileTitle">影片</h3>
-          <div class="seg" id="abSwitch">
-            <button data-v="original" class="on">原始</button>
-            <button data-v="corrected" disabled>修正後</button>
+    <div id="workspace" class="workspace hidden">
+      <div class="col main">
+        <div class="card">
+          <div class="page-head">
+            <h2>資料分析</h2>
+            <p class="sub" id="fileMeta"></p>
+          </div>
+          <div class="media-slot" id="slotAnalysis"></div>
+          <!-- 音訊波形（預設收合） -->
+          <details id="waveDetails" class="fold">
+            <summary><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h2M7 8v8M11 5v14M15 9v6M19 11v2M21 12h0"/></svg>音訊波形</summary>
+            <div class="timeline" id="timelineWrap"><canvas id="timeline" height="96"></canvas></div>
+            <div class="timeline-tools">
+              <span class="legend"><i class="auto"></i>建議修正 <i class="review"></i>人工確認</span>
+              <label class="zoom">縮放 <input type="range" id="zoom" min="1" max="8" value="1" step="0.5"></label>
+            </div>
+            <p class="muted small">點波形可跳到該位置；實心＝會修正，淡色＝保留。</p>
+          </details>
+          <!-- 評估分數（預設收合） -->
+          <details id="reportPanel" class="fold">
+            <summary><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>評估分數<span class="fold-val" id="pSummary"></span></summary>
+            <div class="summary">
+              <div class="gauge"><svg viewBox="0 0 120 70"><path class="track" d="M10 65 A50 50 0 0 1 110 65"/><path class="val" id="gaugeArc" d="M10 65 A50 50 0 0 1 110 65"/></svg>
+                <div class="gauge-num"><span id="pVal">--</span><small id="gaugeLabel">口語表達品質指數 Q</small></div></div>
+              <div class="kpis">
+                <div><b id="lVal">--</b><small id="lLabel">聽感負荷 L（原始 %）</small></div>
+                <div><b id="densVal">--</b><small id="dLabel">冗贅詞密度 D（原始 %）</small></div>
+                <div><b id="sVal">--</b><small>超額停頓比例 S（原始 %）</small></div>
+                <div><b id="pauseVal">--</b><small>長停頓</small></div>
+                <div><b id="fpmVal">--</b><small>每分鐘贅詞</small></div>
+                <div><b id="cpmVal">--</b><small>平均語速（字/分）</small></div>
+                <div><b id="meanPauseVal">--</b><small>平均停頓</small></div>
+              </div>
+            </div>
+            <div id="qBreakdown" class="q-break"></div>
+            <p id="pFloor" class="muted small hidden"></p>
+            <div class="report-grid">
+              <div><h3>語速變化</h3><canvas id="rateChart" height="120"></canvas></div>
+              <div><h3>贅詞次數</h3><div id="termBars"></div></div>
+            </div>
+            <h3>改進建議</h3>
+            <ul id="advice" class="advice"></ul>
+            <details class="more"><summary>評分方式</summary>
+              <div id="scoreMethod" class="muted small">
+                <p>口語表達品質指數 Q（0～100，越高越好）= wL × SL + wD × SD + wP × SP，權重依「使用場景」而定。</p>
+                <p>原始指標（百分比）：D = 贅詞數 ÷ 語言單位數 × 100；L =（贅詞預測延遲 + 累計超額停頓）÷ 總長 × 100；S = Σ max(0, 單次停頓 − 0.3 秒) ÷ 總長 × 100。</p>
+                <p>子分數（0～100 分）：Score(x, r) = 100 ÷（1 + 0.25 × (x ÷ r)²）。x = 0 得 100 分、x = r（場景參考值）得 80 分、x = 2r 得 50 分；SP = 0.5 × SD + 0.5 × SS。</p>
+                <p>曲線、參考值與權重是本系統的初始實驗設定，不是文獻提供的標準（延遲的理論參考：Clark &amp; Fox Tree, 2002）。目前無法分辨停頓是思考、強調或示範操作，所有超過 0.3 秒的停頓都計為超額停頓；SP 是過渡性估算，與 SD 共用贅詞密度而有重複計分。</p>
+              </div>
+            </details>
+          </details>
+        </div>
+      </div>
+
+      <div class="col side">
+        <div class="card list-card">
+          <div class="list-head">
+            <h2>確認修正內容</h2>
+            <details class="menu list-menu">
+              <summary>更多操作</summary>
+              <div class="menu-pop">
+                <div class="menu-label">顯示</div>
+                <div class="tabs" id="tabs">
+                  <button type="button" data-f="all" class="on">全部</button>
+                  <button type="button" data-f="auto">建議修正</button>
+                  <button type="button" data-f="review">人工確認</button>
+                </div>
+                <div class="menu-label">批次</div>
+                <button type="button" id="acceptAuto" class="menu-item">建議項目全部修正</button>
+                <button type="button" id="acceptAll" class="menu-item">全部改為修正</button>
+                <button type="button" id="rejectAll" class="menu-item">全部改為保留</button>
+                <div class="menu-label">其他</div>
+                <a id="reportLinkMenu" class="menu-item btn" download>下載 PDF 診斷報告</a>
+                <div class="menu-label">剪接過渡</div>
+                <select id="transition" aria-label="剪接過渡">
+                  <option value="dissolve">交叉溶接（建議）</option>
+                  <option value="flow">光流補幀</option>
+                  <option value="cut">直接剪接</option>
+                </select>
+              </div>
+            </details>
+          </div>
+          <div class="legend-row">
+            <span><i class="dot auto"></i>建議修正</span>
+            <span><i class="dot review"></i>人工確認</span>
+            <span id="listSummary" class="list-summary"></span>
+          </div>
+          <div id="scoreHint" class="score-hint hidden"></div>
+          <ul id="editList" class="edit-list"></ul>
+          <div class="list-foot">
+            <div id="selCount" class="sel-count"></div>
+            <div id="outStatus" class="out-status hidden"></div>
+            <div class="renderProgress hidden">
+              <div class="bar renderBar"><div class="renderFill"></div></div>
+              <div class="pline"><span class="renderText small"></span><span class="renderPct muted small"></span></div>
+            </div>
+            <button type="button" id="btnRender" class="primary big">確認並修正影片</button>
           </div>
         </div>
-        <div class="media-wrap"><video id="video" controls playsinline></video><audio id="audio" controls class="hidden"></audio></div>
-        <div class="timeline-tools">
-          <span class="legend"><i class="auto"></i>建議修正 <i class="review"></i>需人工確認 <i class="report"></i>僅供參考 <i class="pause"></i>長停頓</span>
-          <label class="zoom">縮放 <input type="range" id="zoom" min="1" max="8" value="1" step="0.5"></label>
-        </div>
-        <div class="timeline" id="timelineWrap"><canvas id="timeline" height="96"></canvas></div>
-        <p class="muted small">點時間軸跳到該位置；實心色塊 = 已決定修正，空心 = 不修正。</p>
-      </div>
-      <div class="card">
-        <h3>輸出</h3>
-        <div class="render-row">
-          <label>剪接過渡
-            <select id="transition">
-              <option value="dissolve">交叉溶接（建議）</option>
-              <option value="flow">光流補幀</option>
-              <option value="cut">直接剪接</option>
-            </select>
-          </label>
-          <button id="btnRender" class="primary">套用接受的修正並輸出</button>
-        </div>
-        <div id="renderProgress" class="progress hidden">
-          <div class="bar"><div id="renderFill"></div></div>
-          <div id="renderText" class="muted"></div>
-        </div>
-        <div id="downloads" class="downloads"></div>
-      </div>
-    </div>
-
-    <!-- 右：人機協作 -->
-    <div class="col right">
-      <div class="card list-card">
-        <div class="list-head">
-          <h3>人機協作</h3>
-          <span id="selCount" class="muted"></span>
-        </div>
-        <div class="tabs" id="tabs">
-          <button data-f="all" class="on">全部</button>
-          <button data-f="review">需確認</button>
-          <button data-f="auto">建議修正</button>
-          <button data-f="report">參考</button>
-        </div>
-        <div class="bulk">
-          <button id="acceptAuto" class="ghost small">接受全部建議修正</button>
-          <button id="rejectAll" class="ghost small">全部取消</button>
-        </div>
-        <ul id="editList" class="edit-list"></ul>
       </div>
     </div>
   </section>
+
+  <!-- ================= 第三頁：修正結果 ================= -->
+  <section id="page-result" class="page" data-page="result" hidden>
+    <div class="card narrow empty-state" id="resultEmpty">
+      <div class="empty-ico">✓</div>
+      <h2 id="resultEmptyTitle">尚未修正影片</h2>
+      <p id="resultEmptyText" class="muted">請在「資料分析」確認修正內容後，按「確認並修正影片」。</p>
+      <div class="renderProgress hidden">
+        <div class="bar renderBar"><div class="renderFill"></div></div>
+        <div class="pline"><span class="renderText small"></span><span class="renderPct muted small"></span></div>
+      </div>
+      <div class="empty-actions">
+        <button type="button" class="primary" id="resultEmptyGo" data-goto="analysis">前往資料分析</button>
+        <button type="button" class="ghost btnOpenHistory">從歷史紀錄開啟</button>
+      </div>
+    </div>
+
+    <div id="resultView" class="card narrow result hidden">
+      <button type="button" id="btnClose" class="icon-btn close-x" title="關閉並回到影片輸入" aria-label="關閉並回到影片輸入">✕</button>
+      <div class="done-head">
+        <span class="done-ico" aria-hidden="true">✓</span>
+        <h2>影片修正完成</h2>
+        <p class="sub" id="resultMeta"></p>
+      </div>
+      <div class="seg" id="abSwitch">
+        <button type="button" data-v="original">原始影片</button>
+        <button type="button" data-v="corrected" class="on">修正後影片</button>
+      </div>
+      <div class="media-slot" id="slotResult"></div>
+      <div id="resultNotice" class="out-status hidden"></div>
+
+      <h3 class="sec-title">修正成效</h3>
+      <div class="score-card" id="scoreCard" aria-live="polite"></div>
+      <p id="renderSummary" class="muted small render-summary"></p>
+      <details class="more" id="evalDetails"><summary>詳細比較</summary><div id="evalBox" class="eval-box"></div></details>
+
+      <div class="dl-actions">
+        <a id="btnDownload" class="btn dark big" download>
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M4 20h16"/></svg>下載修正後影片</a>
+        <a id="reportLink" class="btn outline big" download>
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></svg>下載 PDF 診斷報告</a>
+      </div>
+      <div class="sub-actions">
+        <button type="button" class="ghost big" data-goto="analysis">← 返回修改清單</button>
+        <button type="button" class="link-btn" id="btnNewUpload">上傳新影片</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 影音播放器：只有一個，依目前分頁移到第二頁或第三頁 -->
+  <div id="mediaHome" hidden>
+    <div class="media-wrap" id="mediaWrap"><video id="video" controls playsinline></video><audio id="audio" controls class="hidden"></audio></div>
+  </div>
 </main>
+
+<div id="toast" class="toast hidden" role="status"></div>
 
 <!-- 個人慣用語檔案 -->
 <dialog id="profileDlg">
   <form method="dialog" class="dlg">
-    <h3>個人慣用語檔案：<span id="profUser"></span></h3>
-    <p class="muted small">系統會記錄你每次接受或拒絕的決定。常被接受的詞會提高信心度，常被拒絕的詞會降低。也可以自行加入你的口頭禪。</p>
+    <h3>個人慣用語：<span id="profUser"></span></h3>
+    <p class="muted small">系統會記錄你每次接受或拒絕的決定，常被接受的詞會提高信心度，常被拒絕的會降低。也可以自行加入口頭禪。</p>
     <div class="add-term">
       <input id="newTerm" placeholder="例如：對不對、OK" maxlength="12">
       <select id="newKind"><option value="lexical">詞彙型</option><option value="hesitation">填充音</option></select>
-      <button id="addTerm" type="button" class="primary small">加入</button>
+      <button id="addTerm" type="button" class="ghost small">加入</button>
     </div>
     <table class="prof-table"><thead><tr><th>詞</th><th>偵測</th><th>接受</th><th>拒絕</th><th>接受率</th><th></th></tr></thead><tbody id="profBody"></tbody></table>
     <h4>歷次分數</h4>
-    <table class="prof-table"><thead><tr><th>日期</th><th>檔案</th><th>P</th><th>L</th><th>贅詞</th></tr></thead><tbody id="histBody"></tbody></table>
+    <table class="prof-table"><thead><tr><th>日期</th><th>檔案</th><th>場景</th><th>Q</th><th>贅詞</th></tr></thead><tbody id="histBody"></tbody></table>
     <div class="dlg-foot"><button class="ghost">關閉</button></div>
   </form>
 </dialog>
 
-<dialog id="jobsDlg">
-  <form method="dialog" class="dlg">
-    <h3>歷史紀錄</h3>
-    <ul id="jobList" class="job-list"></ul>
-    <div class="dlg-foot"><button class="ghost">關閉</button></div>
-  </form>
+<!-- 刪除確認：檔案清單由後端依 job_id 實際查出 -->
+<dialog id="delDlg">
+  <div class="dlg">
+    <h3>刪除這筆紀錄？</h3>
+    <p class="del-name"><b id="delName"></b><br><span class="muted small" id="delTime"></span></p>
+    <p class="small">會永久刪除資料夾 <code id="delDir"></code> 內的所有資料（<span id="delCount"></span> 個檔案，<span id="delSize"></span>），包含分析結果、修正後影片與報告，不需要再到資料夾手動刪除。</p>
+    <p id="delBusy" class="warn small hidden">這筆任務仍在處理中，會先停止處理再刪除。</p>
+    <details class="more"><summary>查看會刪除的檔案</summary>
+      <ul id="delFiles" class="del-files"></ul>
+      <p class="muted small">不會動到你電腦上的原始影音、其他任務（包括同名檔案）與個人慣用語。任務編號：<code id="delId"></code></p>
+    </details>
+    <div id="delMsg" class="err-box hidden"></div>
+    <div class="dlg-foot">
+      <button type="button" id="delCancel" class="ghost">取消</button>
+      <button type="button" id="delConfirm" class="danger">刪除</button>
+    </div>
+  </div>
 </dialog>
 
 <script src="/static/app.js"></script>
